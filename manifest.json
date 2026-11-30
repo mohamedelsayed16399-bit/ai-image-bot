@@ -1,0 +1,11 @@
+{
+  "name": "بوت الصور - إنشاء وتعديل بالذكاء الاصطناعي",
+  "short_name": "بوت الصور",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "theme_color": "#111827",
+  "background_color": "#ffffff",
+  "icons": []
+}

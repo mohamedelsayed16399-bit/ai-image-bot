@@ -2,6 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta name="description" content="بوت الصور - إنشاء وتعديل بالذكاء الاصطناعي — مشروع عربي في المتصفح (ذكاء اصطناعي / بوت)">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>بوت الصور - إنشاء وتعديل بالذكاء الاصطناعي</title>
 <style>
@@ -38,6 +39,7 @@
   #strength-wrap { display: none; align-items: center; gap: 8px; }
   #file-input { display: none; }
 </style>
+<link rel="manifest" href="manifest.json">
 </head>
 <body>
 <header>
@@ -186,6 +188,10 @@ document.getElementById('send').onclick = send;
 promptEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
+</script>
+
+<script>
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function(){}); }
 </script>
 </body>
 </html>
