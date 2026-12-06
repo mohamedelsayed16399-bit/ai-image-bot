@@ -38,6 +38,14 @@
   #controls select { background: #1d2027; color: #e8eaed; border: 1px solid #2a2d35; border-radius: 8px; padding: 4px 8px; }
   #strength-wrap { display: none; align-items: center; gap: 8px; }
   #file-input { display: none; }
+  /* simfix2 tap targets: 44px minimum touch size */
+  button { min-height: 44px; }
+  .chip { min-height: 44px; display: inline-flex; align-items: center; }
+  #prompt { min-height: 44px; }
+  #input-row button, #input-row label { width: 44px; height: 44px; }
+  #controls select { min-height: 44px; }
+  .msg.bot .actions button { min-height: 44px; }
+  #edit-banner button { min-height: 44px; min-width: 44px; }
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.svg">
