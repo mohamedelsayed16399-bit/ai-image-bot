@@ -151,7 +151,7 @@ fileInput.onchange = () => {
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
 // ===== توليد مباشر من المتصفح (بدون سيرفر) =====
-// الإنشاء: Pollinations (flux) — والتعديل: Stable Horde img2img بالمفتاح المجهول الرسمي.
+// الإنشاء: Stable Horde (بالمفتاح المجهول الرسمي) أولاً — Pollinations (flux) بديل لو Horde وقع. التعديل: Stable Horde img2img.
 const SIZES = {
   square: { width: 768, height: 768 },
   portrait: { width: 576, height: 960 },
@@ -307,11 +307,11 @@ async function send() {
       result = await hordeEdit(base64, fullPrompt, dims, strength, progress);
     } else {
       try {
-        result = await pollinationsCreate(fullPrompt, dims);
-      } catch (err) {
-        thinking.textContent = '⏳ الخدمة الأساسية وقعت، بجرّب Stable Horde...';
         result = await hordeCreate(fullPrompt, dims, progress);
-        result.note = 'الأساسية فشلت (' + err.message + ') — اتستخدم Stable Horde';
+      } catch (err) {
+        thinking.textContent = '⏳ Stable Horde وقع، بجرّب Pollinations...';
+        result = await pollinationsCreate(fullPrompt, dims);
+        result.note = 'Stable Horde فشل (' + err.message + ') — اتستخدم Pollinations';
       }
     }
     thinking.remove();

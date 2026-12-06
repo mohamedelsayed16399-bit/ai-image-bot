@@ -1,7 +1,7 @@
 // engine.js - the image brain of the bot.
 // Two free backends, no paid keys needed:
-//   1. Pollinations "classic" endpoint (anonymous, model: sana) - text -> image
-//   2. Stable Horde (anonymous key "0000000000", crowdsourced GPUs) - text -> image AND image editing (img2img)
+//   1. Stable Horde (anonymous key "0000000000", crowdsourced GPUs) - text -> image AND image editing (img2img)
+//   2. Pollinations "classic" endpoint (anonymous) - text -> image (fallback; returned HTTP 402 in Dec 2026)
 // Every function returns { buffer: Buffer, mime: string, backend: string }.
 
 const HORDE_BASE = "https://stablehorde.net/api/v2";
@@ -154,10 +154,10 @@ export async function createImage(prompt, { size = "square", style = "none" } = 
   const dims = SIZES[size] || SIZES.square;
   const fullPrompt = prompt + (STYLES[style] || "");
   try {
-    return await pollinationsCreate(fullPrompt, dims);
+    return await hordeCreate(fullPrompt, dims);
   } catch (err) {
-    const result = await hordeCreate(fullPrompt, dims);
-    result.note = `Primary backend failed (${err.message}); used Stable Horde.`;
+    const result = await pollinationsCreate(fullPrompt, dims);
+    result.note = `Stable Horde failed (${err.message}); used Pollinations.`;
     return result;
   }
 }
