@@ -142,46 +142,207 @@ fileInput.onchange = () => {
 
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
+// ===== توليد مباشر من المتصفح (بدون سيرفر) =====
+// الإنشاء: Pollinations (flux) — والتعديل: Stable Horde img2img بالمفتاح المجهول الرسمي.
+const SIZES = {
+  square: { width: 768, height: 768 },
+  portrait: { width: 576, height: 960 },
+  landscape: { width: 960, height: 576 },
+};
+const STYLES = {
+  none: "",
+  realistic: ", ultra realistic photo, 85mm lens, studio lighting, sharp focus",
+  anime: ", anime style, studio ghibli inspired, vibrant colors, clean line art",
+  oil: ", classical oil painting, visible brush strokes, canvas texture",
+  logo: ", minimal flat vector logo, white background, crisp edges",
+  sticker: ", die-cut sticker, thick white outline, bold colors, plain background",
+  cyberpunk: ", cyberpunk style, neon lights, rain, cinematic",
+  "3d": ", 3d render, pixar style, soft lighting, subsurface scattering",
+};
+const HORDE_BASE = "https://stablehorde.net/api/v2";
+const HORDE_KEY = "0000000000"; // المفتاح المجهول الرسمي — مجاني، أولوية أقل
+
+function timeoutSignal(ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  return { signal: c.signal, done: () => clearTimeout(t) };
+}
+
+async function pollinationsCreate(prompt, dims) {
+  const seed = Math.floor(Math.random() * 1000000000);
+  const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) +
+    `?width=${dims.width}&height=${dims.height}&seed=${seed}&model=flux&nologo=true`;
+  const { signal, done } = timeoutSignal(120000);
+  try {
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw new Error("Pollinations HTTP " + res.status);
+    const mime = res.headers.get("content-type") || "";
+    if (!mime.startsWith("image/")) throw new Error("الخدمة رجّعت رد مش صورة");
+    const blob = await res.blob();
+    if (blob.size < 1500) throw new Error("الصورة رجعت فاضية");
+    return { blob, mime, backend: "Pollinations (flux)" };
+  } finally { done(); }
+}
+
+function hordeDims(width, height) {
+  const scale = Math.min(1, 576 / Math.max(width, height));
+  return {
+    width: Math.max(64, Math.round((width * scale) / 64) * 64),
+    height: Math.max(64, Math.round((height * scale) / 64) * 64),
+  };
+}
+
+async function hordeSubmit(payload) {
+  const res = await fetch(HORDE_BASE + "/generate/async", {
+    method: "POST",
+    headers: { apikey: HORDE_KEY, "Content-Type": "application/json", "Client-Agent": "ai-image-bot:1.0:github" },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error("Stable Horde HTTP " + res.status + ": " + (body.message || "الطلب اترفض"));
+  if (!body.id) throw new Error(body.message || "Stable Horde مرجّعش رقم طلب");
+  return body.id;
+}
+
+async function hordeWait(id, onProgress) {
+  const started = Date.now();
+  for (;;) {
+    await new Promise(r => setTimeout(r, 5000));
+    const res = await fetch(HORDE_BASE + "/generate/check/" + id);
+    if (!res.ok) throw new Error("Stable Horde check HTTP " + res.status);
+    const check = await res.json();
+    if (check.faulted) throw new Error("Stable Horde: الطلب فشل عند المتطوع");
+    if (check.done) return;
+    if (onProgress) onProgress(check.queue_position, check.wait_time);
+    if (Date.now() - started > 8 * 60000) throw new Error("Stable Horde: الوقت خلص وانت في الطابور — جرّب تاني كمان دقيقة");
+  }
+}
+
+async function hordeResult(id) {
+  const res = await fetch(HORDE_BASE + "/generate/status/" + id);
+  if (!res.ok) throw new Error("Stable Horde status HTTP " + res.status);
+  const status = await res.json();
+  const gen = status.generations && status.generations[0];
+  if (!gen || !gen.img) throw new Error("Stable Horde: مفيش صورة في النتيجة");
+  const backend = "Stable Horde (" + (gen.model || "community model") + ")";
+  if (/^https?:\/\//.test(gen.img)) {
+    try {
+      const r = await fetch(gen.img);
+      if (r.ok) {
+        const blob = await r.blob();
+        return { blob, mime: blob.type || "image/webp", backend };
+      }
+    } catch (e) { /* هنستخدم الرابط مباشرة */ }
+    return { url: gen.img, mime: "image/webp", backend };
+  }
+  return { dataUrl: "data:image/webp;base64," + gen.img, mime: "image/webp", backend };
+}
+
+async function hordeCreate(prompt, dims, onProgress) {
+  const d = hordeDims(dims.width, dims.height);
+  const id = await hordeSubmit({
+    prompt, params: { width: d.width, height: d.height, n: 1, steps: 30 },
+    models: ["stable_diffusion"], nsfw: false, censor_nsfw: true,
+  });
+  await hordeWait(id, onProgress);
+  return hordeResult(id);
+}
+
+async function hordeEdit(base64, prompt, dims, strength, onProgress) {
+  const d = hordeDims(dims.width, dims.height);
+  const id = await hordeSubmit({
+    prompt,
+    params: { width: d.width, height: d.height, n: 1, steps: 30, denoising_strength: strength },
+    models: ["stable_diffusion"], nsfw: false, censor_nsfw: true,
+    source_image: base64,
+  });
+  await hordeWait(id, onProgress);
+  return hordeResult(id);
+}
+
+function resultSrc(result) {
+  if (result.blob) return URL.createObjectURL(result.blob);
+  if (result.url) return result.url;
+  return result.dataUrl;
+}
+
+function extFor(mime) {
+  return mime && mime.includes("webp") ? "webp" : mime && mime.includes("png") ? "png" : "jpg";
+}
+
+async function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
 async function send() {
   const prompt = promptEl.value.trim();
   if (!prompt) return;
   promptEl.value = '';
-  addMsg('user', (editSource ? '🖼️➕ ' : '') + esc(prompt));
-  const thinking = addMsg('bot thinking', editSource ? '⏳ بعدّل الصورة... ممكن ياخد لدقيقتين' : '⏳ برسم الصورة...');
-
-  const payload = { prompt, size: sizeEl.value, style: activeStyle };
-  let url = '/api/create';
-  if (editSource) {
-    url = '/api/edit';
-    payload.image = editSource;
-    payload.strength = parseFloat(strengthEl.value);
-  }
+  const editing = !!editSource;
+  addMsg('user', (editing ? '🖼️➕ ' : '') + esc(prompt));
+  const thinking = addMsg('bot thinking', editing ? '⏳ بعدّل الصورة... ممكن ياخد لدقيقتين' : '⏳ برسم الصورة...');
+  const dims = SIZES[sizeEl.value] || SIZES.square;
+  const fullPrompt = prompt + (STYLES[activeStyle] || "");
+  const progress = (pos, wait) => {
+    thinking.textContent = '⏳ في طابور Stable Horde' + (pos != null ? ' — مكانك ' + pos : '') + (wait ? ' — الانتظار المتوقع ~' + wait + ' ثانية' : '') + '...';
+  };
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
+    let result;
+    if (editing) {
+      const base64 = String(editSource).replace(/^data:image\/\w+;base64,/, "");
+      const strength = Math.min(0.95, Math.max(0.2, parseFloat(strengthEl.value) || 0.6));
+      result = await hordeEdit(base64, fullPrompt, dims, strength, progress);
+    } else {
+      try {
+        result = await pollinationsCreate(fullPrompt, dims);
+      } catch (err) {
+        thinking.textContent = '⏳ الخدمة الأساسية وقعت، بجرّب Stable Horde...';
+        result = await hordeCreate(fullPrompt, dims, progress);
+        result.note = 'الأساسية فشلت (' + err.message + ') — اتستخدم Stable Horde';
+      }
+    }
     thinking.remove();
-    if (!data.ok) { addMsg('bot error', '❌ ' + esc(data.error || 'حصل خطأ')); return; }
-    const div = addMsg('bot', `<img src="${data.image}" alt=""><div class="meta">${esc(data.backend)}${data.note ? ' - ' + esc(data.note) : ''}</div>`);
+    const src = resultSrc(result);
+    const div = addMsg('bot', `<img src="${src}" alt=""><div class="meta">${esc(result.backend)}${result.note ? ' - ' + esc(result.note) : ''}</div>`);
     const actions = document.createElement('div');
     actions.className = 'actions';
     const dl = document.createElement('button');
     dl.textContent = '⬇️ تحميل';
-    dl.onclick = () => { const a = document.createElement('a'); a.href = data.image; a.download = 'image.' + (data.mime.includes('webp') ? 'webp' : data.mime.includes('png') ? 'png' : 'jpg'); a.click(); };
+    dl.onclick = async () => {
+      const a = document.createElement('a');
+      if (result.blob) { a.href = URL.createObjectURL(result.blob); a.download = 'image.' + extFor(result.mime); }
+      else if (result.dataUrl) { a.href = result.dataUrl; a.download = 'image.' + extFor(result.mime); }
+      else { a.href = result.url; a.target = '_blank'; }
+      a.click();
+    };
     const ed = document.createElement('button');
     ed.textContent = '✏️ عدّل الصورة دي';
-    ed.onclick = () => setEditSource(data.image);
+    ed.onclick = async () => {
+      try {
+        if (result.blob) setEditSource(await blobToDataUrl(result.blob));
+        else if (result.dataUrl) setEditSource(result.dataUrl);
+        else {
+          const r = await fetch(result.url);
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          setEditSource(await blobToDataUrl(await r.blob()));
+        }
+      } catch (e) {
+        addMsg('bot error', '❌ مقدرتش أجيب الصورة للتعديل — نزّلها وارفعها من 📎');
+      }
+    };
     actions.appendChild(dl);
     actions.appendChild(ed);
     div.appendChild(actions);
-    if (editSource) document.getElementById('cancel-edit').click();
+    if (editing) document.getElementById('cancel-edit').click();
     chat.scrollTop = chat.scrollHeight;
   } catch (e) {
     thinking.remove();
-    addMsg('bot error', '❌ مشكلة في الاتصال: ' + esc(e.message));
+    addMsg('bot error', '❌ ' + esc(e.name === 'AbortError' ? 'الخدمة اتأخرت قوي — جرّب تاني' : e.message));
   }
 }
 
